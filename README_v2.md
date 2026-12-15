@@ -179,6 +179,14 @@ python -m models.train_cnn_v2 --context 400 --target mean
 python -m models.train_cnn_v2 --context 2000 --target mean
 ```
 
+For an alternative 400 bp experiment, `local_global` fuses a dense encoder of
+the centered 80 bp window with a dilated encoder of the full 400 bp window.
+The default remains `dilated`:
+
+```bash
+python -m models.train_cnn_v2 --context 400 --target mean --architecture local_global
+```
+
 Each command shows a progress bar with elapsed time, batch rate, and ETA across
 training plus validation. It selects the best checkpoint by validation MAE and
 writes `results/cnn_<context>bp_<target>_<architecture>_v2.pt` plus a JSON summary containing the

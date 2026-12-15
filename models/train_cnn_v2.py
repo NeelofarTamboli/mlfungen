@@ -161,7 +161,7 @@ def main() -> None:
         type=int,
         help="mask everything outside this many centred bases while keeping the full input length",
     )
-    ap.add_argument("--architecture", choices=["dilated", "plain"], default="dilated")
+    ap.add_argument("--architecture", choices=["dilated", "local_global", "plain"], default="dilated")
     ap.add_argument("--target", choices=["rep1", "rep2", "mean"], default="mean")
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch-size", type=int, default=None, help="auto: 128 <=400 bp, 64 <=2 kb, 16 otherwise")
@@ -266,8 +266,8 @@ def main() -> None:
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
     model_receptive_field = int(model.receptive_field)
-    if args.architecture == "dilated" and model_receptive_field < args.context:
-        raise AssertionError("dilated model does not cover the requested context")
+    if args.architecture in {"dilated", "local_global"} and model_receptive_field < args.context:
+        raise AssertionError(f"{args.architecture} model does not cover the requested context")
     print(
         f"device={device} architecture={args.architecture} context={args.context:,} bp "
         f"visible_context={visible_context:,} bp "
@@ -387,6 +387,8 @@ def main() -> None:
         "history": history,
         "checkpoint": str(output),
     }
+    if hasattr(model, "local_receptive_field"):
+        summary["local_receptive_field"] = int(model.local_receptive_field)
     summary_path = output.with_suffix(".json")
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps({key: value for key, value in summary.items() if key != "history"}, indent=2))

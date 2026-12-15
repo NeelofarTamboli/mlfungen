@@ -33,6 +33,13 @@ class ModelConfig:
     visible_context: int | None = None
 
     def __post_init__(self) -> None:
+        if self.architecture == "local_global":
+            if self.context != 400:
+                raise ValueError("the local_global architecture requires a 400 bp context")
+            if self.visible_context is not None:
+                raise ValueError("visible context masking is not supported by the local_global architecture")
+            if self.kernel_size <= 1 or self.kernel_size % 2 == 0:
+                raise ValueError("local_global kernel_size must be an odd integer greater than one")
         if self.visible_context is None:
             return
         if self.architecture != "dilated":
@@ -126,6 +133,56 @@ class DilatedResidualCNN(nn.Module):
         return logits[:, x.shape[-1] // 2]
 
 
+class LocalGlobalCNN(nn.Module):
+    """Fuse a dense centre-window encoder with a full-context dilated encoder."""
+
+    local_context = 80
+
+    def __init__(self, context: int, channels: int, kernel_size: int, dropout: float):
+        super().__init__()
+        if context != 400:
+            raise ValueError("the local_global architecture requires a 400 bp context")
+        if kernel_size <= 1 or kernel_size % 2 == 0:
+            raise ValueError("local_global kernel_size must be an odd integer greater than one")
+        self.context = context
+        self.local_start = (context - self.local_context) // 2
+        local_layers = (self.local_context - 2) // (kernel_size - 1) + 1
+        self.local_receptive_field = 1 + local_layers * (kernel_size - 1)
+        self.dilations = dilation_schedule(context, kernel_size)
+        self.receptive_field = receptive_field(kernel_size, self.dilations)
+
+        local_body: list[nn.Module] = []
+        in_channels = 4
+        for _ in range(local_layers):
+            local_body.extend([
+                nn.Conv1d(in_channels, channels, kernel_size, padding=kernel_size // 2),
+                nn.BatchNorm1d(channels),
+                nn.ReLU(),
+                nn.Dropout(dropout),
+            ])
+            in_channels = channels
+        self.local_body = nn.Sequential(*local_body)
+
+        self.global_stem = nn.Conv1d(4, channels, kernel_size, padding=kernel_size // 2)
+        self.global_blocks = nn.Sequential(
+            *(ResidualDilatedBlock(channels, dilation, dropout) for dilation in self.dilations)
+        )
+        self.global_norm = nn.BatchNorm1d(channels)
+        self.head = nn.Linear(channels * 2, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Return one centre-position logit for a 400 bp sequence."""
+        if x.ndim != 3 or x.shape[1] != 4:
+            raise ValueError(f"expected input shape (batch, 4, length), got {tuple(x.shape)}")
+        if x.shape[-1] != self.context:
+            raise ValueError(f"local_global model expects {self.context} bases, got {x.shape[-1]}")
+        local = x[..., self.local_start : self.local_start + self.local_context]
+        local_features = self.local_body(local)[..., self.local_context // 2]
+        global_features = self.global_blocks(self.global_stem(x))
+        global_features = F.relu(self.global_norm(global_features))[..., self.context // 2]
+        return self.head(torch.cat((local_features, global_features), dim=1)).squeeze(1)
+
+
 class SpliceCNN(nn.Module):
     """Legacy plain CNN retained for reproducing the 80 bp pilot."""
 
@@ -169,6 +226,13 @@ def build_model(config: ModelConfig | dict) -> nn.Module:
             kernel_size=config.kernel_size,
             dropout=config.dropout,
             visible_context=config.visible_context,
+        )
+    if config.architecture == "local_global":
+        return LocalGlobalCNN(
+            context=config.context,
+            channels=config.channels,
+            kernel_size=config.kernel_size,
+            dropout=config.dropout,
         )
     if config.architecture == "plain":
         return SpliceCNN(

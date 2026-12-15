@@ -8,6 +8,7 @@ from models.cnn_v2 import (
     ModelConfig,
     build_model,
     codes_to_one_hot,
+    config_from_checkpoint,
     dilation_schedule,
     receptive_field,
     usage_loss,
@@ -25,6 +26,56 @@ class CNNTests(unittest.TestCase):
         output = model(torch.zeros(3, 4, 80))
         self.assertEqual(tuple(output.shape), (3,))
         self.assertGreaterEqual(model.receptive_field, 80)
+
+    def test_local_global_model_routes_center_window_and_full_context(self) -> None:
+        model = build_model(ModelConfig(architecture="local_global", context=400, channels=4, dropout=0.0))
+        sequence = torch.rand(2, 4, 400)
+        seen: dict[str, torch.Tensor] = {}
+        model.local_body[0].register_forward_pre_hook(
+            lambda _module, inputs: seen.__setitem__("local", inputs[0].detach())
+        )
+        model.global_stem.register_forward_pre_hook(
+            lambda _module, inputs: seen.__setitem__("global", inputs[0].detach())
+        )
+
+        output = model(sequence)
+
+        self.assertEqual(tuple(output.shape), (2,))
+        torch.testing.assert_close(seen["local"], sequence[..., 160:240])
+        torch.testing.assert_close(seen["global"], sequence)
+        self.assertGreaterEqual(model.local_receptive_field, 80)
+        self.assertGreaterEqual(model.receptive_field, 400)
+
+    def test_local_global_model_uses_local_and_distant_bases(self) -> None:
+        model = build_model(ModelConfig(architecture="local_global", context=400, channels=2, dropout=0.0))
+        model.eval()
+        with torch.no_grad():
+            for parameter in model.parameters():
+                parameter.fill_(0.1)
+        sequence = torch.zeros(1, 4, 400)
+        sequence[:, 0, :] = 1
+        sequence.requires_grad_()
+
+        model(sequence).sum().backward()
+
+        self.assertGreater(sequence.grad[0, 0, 160].item(), 0)
+        self.assertGreater(sequence.grad[0, 0, 0].item(), 0)
+
+    def test_local_global_architecture_requires_400_bp_context(self) -> None:
+        with self.assertRaisesRegex(ValueError, "400"):
+            ModelConfig(architecture="local_global", context=80)
+
+    def test_local_global_checkpoint_reconstructs(self) -> None:
+        config = ModelConfig(architecture="local_global", context=400, channels=4)
+        original = build_model(config)
+        restored_config = config_from_checkpoint({"model_config": config.to_dict()})
+        restored = build_model(restored_config)
+
+        restored.load_state_dict(original.state_dict())
+        original.eval()
+        restored.eval()
+        self.assertEqual(restored_config, config)
+        torch.testing.assert_close(restored(torch.zeros(2, 4, 400)), original(torch.zeros(2, 4, 400)))
 
     def test_ambiguous_base_is_all_zero(self) -> None:
         codes = torch.tensor([[0, 1, 2, 3, 4]], dtype=torch.uint8)
