@@ -159,7 +159,25 @@ python -m models.train_cnn --context 400 --target mean
 ```
 
 Each command selects the best checkpoint by validation MAE and writes the model
-to `results/cnn_<context>bp_<target>.pt` plus a JSON validation/test summary.
+to `results/cnn_<context>bp_<target>_full_context.pt` plus a JSON validation
+and test summary. The model uses dilated convolutions so every base in the
+configured window can affect the center-position prediction. The 80 bp model
+has an 81 bp receptive field, and the 400 bp model has a 401 bp receptive
+field. The dilation schedule sets each receptive field, and same padding
+preserves the input length at each layer.
+
+Compare a new checkpoint with the existing script:
+
+```bash
+python -m models.compare_models \
+  --checkpoints results/cnn_400bp_mean_full_context.pt
+```
+
+The comparison script also loads older checkpoints without `model_config` as
+the historical dense CNN. Those checkpoints keep the `prediction_cnn_<context>bp`
+column name. New checkpoints use `prediction_cnn_<context>bp_full_context`.
+Pass `--out` to set a custom checkpoint path. The JSON summary uses the same
+file stem.
 
 The extractor stores only the largest 10 kb context as compact integer nucleotide
 codes. The 80, 400 and 2,000 bp contexts are centred views, and one-hot arrays are

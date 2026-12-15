@@ -11,7 +11,7 @@ Test sets:
 The CNNs and local baselines are all trained on the genome-wide training chromosomes (validation chr2,
 chr4). Metrics come from ``analysis.evaluate.evaluate_predictions`` (all sites and usage 0.1-0.9).
 
-    python -m models.compare_models --checkpoints results/cnn_80bp_mean.pt
+    python -m models.compare_models --checkpoints results/cnn_80bp_mean_full_context.pt
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import pandas as pd
 import torch
 
 from analysis.evaluate import evaluate_predictions
-from models.cnn import SpliceCNN, predict_usage
+from models.cnn import predict_usage, reconstruct_checkpoint
 from src.config import REPO_ROOT
 from src.extract_sequences import load_context, one_hot_encode
 
@@ -34,9 +34,7 @@ PRETRAINED_CHROMS = ["chr1", "chr3"]
 def cnn_predictions(checkpoint: Path, sequences: Path, batch_size: int = 1024) -> tuple[str, np.ndarray]:
     """Predicted usage for every row of the sequence array, using a train_cnn checkpoint."""
     saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    context = int(saved["context"])
-    model = SpliceCNN()
-    model.load_state_dict(saved["model_state"])
+    context, model = reconstruct_checkpoint(saved)
     model.eval()
     codes = load_context(sequences, context)
     out = np.empty(len(codes), dtype=np.float32)
@@ -44,7 +42,8 @@ def cnn_predictions(checkpoint: Path, sequences: Path, batch_size: int = 1024) -
         for start in range(0, len(codes), batch_size):
             batch = one_hot_encode(np.asarray(codes[start:start + batch_size]), dtype=np.float32).transpose(0, 2, 1)
             out[start:start + batch_size] = predict_usage(model, torch.from_numpy(batch.copy())).numpy()
-    return f"prediction_cnn_{context}bp", out
+    suffix = "_full_context" if model.config.context is not None else ""
+    return f"prediction_cnn_{context}bp{suffix}", out
 
 
 def main() -> None:
