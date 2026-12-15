@@ -161,12 +161,45 @@ def main() -> None:
         type=int,
         help="mask everything outside this many centred bases while keeping the full input length",
     )
-    ap.add_argument("--architecture", choices=["dilated", "local_global", "plain"], default="dilated")
+    ap.add_argument(
+        "--architecture", choices=["dilated", "deep", "local_global", "plain"], default="dilated"
+    )
+    deep = ap.add_argument_group("deep architecture (ignored by the other architectures)")
+    deep.add_argument("--units-per-stage", type=int, default=4, help="residual units per dilation")
+    deep.add_argument("--convs-per-unit", type=int, default=2, help="convolutions per residual unit")
+    deep.add_argument("--norm", choices=["batch", "group"], default="group")
+    deep.add_argument("--norm-groups", type=int, default=8)
+    deep.add_argument(
+        "--no-multi-scale-head",
+        dest="multi_scale_head",
+        action="store_false",
+        help="read only the last stage instead of every stage's centre column",
+    )
+    deep.add_argument(
+        "--positional-channels",
+        type=int,
+        default=0,
+        help="relative-position input channels added to the one-hot sequence",
+    )
+    deep.add_argument("--separable", action="store_true", help="depthwise-separable convolutions")
+    deep.add_argument(
+        "--no-cap-receptive-field",
+        dest="cap_receptive_field",
+        action="store_false",
+        help="keep doubling the last dilation past the context length",
+    )
     ap.add_argument("--target", choices=["rep1", "rep2", "mean"], default="mean")
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--batch-size", type=int, default=None, help="auto: 128 <=400 bp, 64 <=2 kb, 16 otherwise")
     ap.add_argument("--validation-batch-size", type=int, default=None)
     ap.add_argument("--learning-rate", type=float, default=1e-3)
+    ap.add_argument("--scheduler", choices=["none", "cosine"], default="none")
+    ap.add_argument(
+        "--select-by",
+        choices=["mae", "pearson"],
+        default="mae",
+        help="validation metric used to pick the best checkpoint",
+    )
     ap.add_argument("--channels", type=int, default=32)
     ap.add_argument("--kernel-size", type=int, default=11)
     ap.add_argument("--plain-layers", type=int, default=3)
@@ -199,6 +232,14 @@ def main() -> None:
             n_layers=args.plain_layers,
             dropout=args.dropout,
             visible_context=args.visible_context,
+            units_per_stage=args.units_per_stage,
+            convs_per_unit=args.convs_per_unit,
+            norm=args.norm,
+            norm_groups=args.norm_groups,
+            multi_scale_head=args.multi_scale_head,
+            positional_channels=args.positional_channels,
+            separable=args.separable,
+            cap_receptive_field=args.cap_receptive_field,
         )
     except ValueError as error:
         ap.error(str(error))
@@ -264,9 +305,14 @@ def main() -> None:
 
     model = build_model(model_config).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
+    scheduler = (
+        torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
+        if args.scheduler == "cosine"
+        else None
+    )
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
     model_receptive_field = int(model.receptive_field)
-    if args.architecture in {"dilated", "local_global"} and model_receptive_field < args.context:
+    if args.architecture in {"dilated", "deep", "local_global"} and model_receptive_field < args.context:
         raise AssertionError(f"{args.architecture} model does not cover the requested context")
     print(
         f"device={device} architecture={args.architecture} context={args.context:,} bp "
@@ -309,16 +355,24 @@ def main() -> None:
             validation_actual, validation_prediction = predict_loader(
                 model, validation_loader, device, progress=progress
             )
+            if scheduler is not None:
+                scheduler.step()
             validation = metric_bundle(validation_actual, validation_prediction)
             validation_mae = float(validation["all"]["mae"])
+            # Lower is better for both: MAE directly, Pearson negated.
+            if args.select_by == "mae":
+                selection_score = validation_mae
+            else:
+                pearson = float(validation["all"].get("pearson", float("nan")))
+                selection_score = float("inf") if np.isnan(pearson) else -pearson
             epoch_summary = {
                 "epoch": epoch,
                 "train_loss": loss_sum / examples,
                 "validation": validation,
             }
             history.append(epoch_summary)
-            if validation_mae < best_validation:
-                best_validation = validation_mae
+            if selection_score < best_validation:
+                best_validation = selection_score
                 best_epoch = epoch
                 best_state = {name: value.detach().cpu().clone() for name, value in model.state_dict().items()}
             if progress is not None:
@@ -376,6 +430,10 @@ def main() -> None:
         "device": str(device),
         "batch_size": batch_size,
         "validation_batch_size": validation_batch_size,
+        "learning_rate": args.learning_rate,
+        "scheduler": args.scheduler,
+        "select_by": args.select_by,
+        "seed": args.seed,
         "epochs": args.epochs,
         "best_epoch": best_epoch,
         "elapsed_seconds": elapsed,
