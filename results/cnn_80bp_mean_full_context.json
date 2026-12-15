@@ -1,0 +1,26 @@
+{
+  "format_version": 2,
+  "model_config": {
+    "context": 80,
+    "channels": 32,
+    "kernel_size": 11,
+    "n_layers": 3,
+    "dropout": 0.1
+  },
+  "context": 80,
+  "target": "mean",
+  "receptive_field": 81,
+  "device": "cuda",
+  "n_train": 89776,
+  "n_validation": 15908,
+  "n_test": 42738,
+  "validation": {
+    "mae": 0.23921000957489014,
+    "rmse": 0.30606602329472016
+  },
+  "test": {
+    "mae": 0.24507087469100952,
+    "rmse": 0.308973453005577
+  },
+  "checkpoint": "results/cnn_80bp_mean_full_context.pt"
+}
