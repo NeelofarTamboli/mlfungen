@@ -417,6 +417,26 @@ def main() -> None:
     finally:
         if test_progress is not None:
             test_progress.close()
+    # Per-site predictions from the best checkpoint, for downstream analyses that
+    # need to compare models site by site rather than only in aggregate.
+    best_validation_actual, best_validation_prediction = predict_loader(model, validation_loader, device)
+    prediction_frames = []
+    for split_name, split_index, actual, predicted in (
+        ("validation", rows["validation"], best_validation_actual, best_validation_prediction),
+        ("test", rows["test"], test_actual, test_prediction),
+    ):
+        if len(split_index) != len(actual):
+            raise RuntimeError(f"{split_name}: {len(split_index)} rows but {len(actual)} predictions")
+        frame = sites.iloc[split_index][["site_id", "chrom"]].reset_index(drop=True)
+        frame["split"] = split_name
+        frame["target"] = actual
+        frame["prediction"] = predicted
+        prediction_frames.append(frame)
+    predictions_path = Path(f"{output.with_suffix('')}_predictions.tsv.gz")
+    pd.concat(prediction_frames, ignore_index=True).to_csv(
+        predictions_path, sep="\t", index=False, float_format="%.6f"
+    )
+
     elapsed = time.monotonic() - started
     summary = {
         "context": args.context,
@@ -444,6 +464,7 @@ def main() -> None:
         "test": metric_bundle(test_actual, test_prediction),
         "history": history,
         "checkpoint": str(output),
+        "predictions": str(predictions_path),
     }
     if hasattr(model, "local_receptive_field"):
         summary["local_receptive_field"] = int(model.local_receptive_field)
