@@ -1,0 +1,17 @@
+subset	model	score_type	n_sites	pearson	spearman	r2	mae
+all	Training mean	usage (trained on chr2, chr4 val)	23474			-0.0013	0.2709
+all	Ridge regression	usage (trained on chr2, chr4 val)	23474	0.2519	0.1704	0.0633	0.2611
+all	Gradient boosting	usage (trained on chr2, chr4 val)	23474	0.2857	0.1884	0.0813	0.2570
+all	Pangolin heart	usage	23474	0.5952	0.4347	0.1835	0.1953
+all	Pangolin liver	usage	23474	0.5935	0.4303	0.2182	0.1953
+all	Pangolin brain	usage	23474	0.5985	0.4361	0.1941	0.1949
+all	Pangolin testis	usage	23474	0.5981	0.4376	0.2314	0.1929
+all	Pangolin mean of 4 tissues	usage	23474	0.6014	0.4420	0.2234	0.1927
+alternative_0.1_to_0.9	Training mean	usage (trained on chr2, chr4 val)	11344			-0.1960	0.1954
+alternative_0.1_to_0.9	Ridge regression	usage (trained on chr2, chr4 val)	11344	0.1876	0.1432	-0.1563	0.1919
+alternative_0.1_to_0.9	Gradient boosting	usage (trained on chr2, chr4 val)	11344	0.2080	0.1653	-0.1614	0.1907
+alternative_0.1_to_0.9	Pangolin heart	usage	11344	0.3812	0.3300	-1.1259	0.2676
+alternative_0.1_to_0.9	Pangolin liver	usage	11344	0.3781	0.3249	-0.9406	0.2499
+alternative_0.1_to_0.9	Pangolin brain	usage	11344	0.3857	0.3328	-1.0862	0.2646
+alternative_0.1_to_0.9	Pangolin testis	usage	11344	0.3849	0.3334	-0.9395	0.2509
+alternative_0.1_to_0.9	Pangolin mean of 4 tissues	usage	11344	0.3866	0.3374	-0.9854	0.2552

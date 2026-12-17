@@ -78,7 +78,7 @@ class SpliceAI:
 
 
 class Pangolin:
-    def __init__(self, bf16: bool = True) -> None:
+    def __init__(self, bf16: bool = True, device: str = "cpu") -> None:
         import sys
 
         import torch
@@ -88,6 +88,7 @@ class Pangolin:
         from pangolin.model import Pangolin as Net
 
         self.torch, self.bf16 = torch, bf16
+        self.device = torch.device(device)
         wdir = REPO_ROOT / "external" / "Pangolin" / "pangolin" / "models"
         self.models: dict[int, list] = {}
         for m in range(8):
@@ -95,15 +96,19 @@ class Pangolin:
             for j in range(1, 4):
                 net = Net(L, W, AR)
                 net.load_state_dict(torch.load(wdir / f"final.{j}.{m}.3.v2", map_location="cpu"))
-                net.eval()
+                net.eval().to(self.device)
                 self.models[m].append(net)
 
     def __call__(self, codes: np.ndarray) -> dict[str, np.ndarray]:
-        x = self.torch.from_numpy(one_hot(codes).transpose(0, 2, 1).copy())
+        x = self.torch.from_numpy(one_hot(codes).transpose(0, 2, 1).copy()).to(self.device)
         out = {}
-        with self.torch.inference_mode(), self.torch.autocast("cpu", dtype=self.torch.bfloat16, enabled=self.bf16):
+        with self.torch.inference_mode(), self.torch.autocast(
+            self.device.type, dtype=self.torch.bfloat16, enabled=self.bf16
+        ):
             for m, nets in self.models.items():
-                out[PANGOLIN_HEADS[m]] = np.mean([net(x)[:, PANGOLIN_CHANNEL[m], :].float().numpy() for net in nets], axis=0)
+                out[PANGOLIN_HEADS[m]] = np.mean(
+                    [net(x)[:, PANGOLIN_CHANNEL[m], :].float().cpu().numpy() for net in nets], axis=0
+                )
         return out
 
 
@@ -167,6 +172,11 @@ def main() -> None:
     s.add_argument("--batch", type=int, default=16)
     s.add_argument("--threads", type=int, default=os.cpu_count())
     s.add_argument("--fp32", action="store_true", help="run in float32 instead of bfloat16")
+    s.add_argument(
+        "--device",
+        default="cpu",
+        help="pangolin only: torch device, e.g. cuda. Default cpu, as the published runs used.",
+    )
     e = sub.add_parser("evaluate")
     e.add_argument("--chrom", nargs="+", default=["chr1", "chr3"])
     for p in (s, e):
@@ -193,7 +203,11 @@ def main() -> None:
             import torch
 
             torch.set_num_threads(a.threads)
-        scorer = (SpliceAI if a.model == "spliceai" else Pangolin)(bf16=not a.fp32)
+        scorer = (
+            SpliceAI(bf16=not a.fp32)
+            if a.model == "spliceai"
+            else Pangolin(bf16=not a.fp32, device=a.device)
+        )
         for chrom in a.chrom:
             block = sites[sites["chrom"] == chrom].reset_index(drop=True)
             if a.limit:

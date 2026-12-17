@@ -13,7 +13,7 @@ import torch
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from torch.utils.data import DataLoader, TensorDataset
 
-from models.cnn import SpliceCNN, predict_usage, usage_loss
+from models.cnn import CNNCheckpointMetadata, SpliceCNN, predict_usage, usage_loss
 from src.extract_sequences import load_context, one_hot_encode
 
 
@@ -62,7 +62,7 @@ def main() -> None:
     x = torch.from_numpy(one_hot_encode(codes, dtype=np.float32).transpose(0, 2, 1).copy())
     targets = torch.from_numpy(y)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = SpliceCNN().to(device)
+    model = SpliceCNN(context=args.context).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
     train_mask = sites["split"].to_numpy() == "train"
     validation_mask = sites["split"].to_numpy() == "validation"
@@ -92,12 +92,18 @@ def main() -> None:
     if best_state is None:
         raise RuntimeError("training did not produce a checkpoint")
     model.load_state_dict(best_state)
-    output = Path(args.out or f"results/cnn_{args.context}bp_{args.target}.pt")
+    output = Path(args.out or f"results/cnn_{args.context}bp_{args.target}_full_context.pt")
     output.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"model_state": model.state_dict(), "context": args.context, "target": args.target}, output)
+    metadata = CNNCheckpointMetadata(
+        format_version=2,
+        model_config=model.config,
+        context=args.context,
+        target=args.target,
+        receptive_field=model.receptive_field,
+    )
+    torch.save({"model_state": best_state, **metadata.to_dict()}, output)
     summary = {
-        "context": args.context,
-        "target": args.target,
+        **metadata.to_dict(),
         "device": str(device),
         "n_train": int(train_mask.sum()),
         "n_validation": int(validation_mask.sum()),
