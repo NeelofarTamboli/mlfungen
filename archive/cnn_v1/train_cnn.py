@@ -13,7 +13,7 @@ import torch
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from torch.utils.data import DataLoader, TensorDataset
 
-from models.cnn import CNNCheckpointMetadata, SpliceCNN, predict_usage, usage_loss
+from archive.cnn_v1.cnn import CNNCheckpointMetadata, SpliceCNN, predict_usage, usage_loss
 from src.extract_sequences import load_context, one_hot_encode
 
 

@@ -11,7 +11,7 @@ Test sets:
 The CNNs and local baselines are all trained on the genome-wide training chromosomes (validation chr2,
 chr4). Metrics come from ``analysis.evaluate.evaluate_predictions`` (all sites and usage 0.1-0.9).
 
-    python -m models.compare_models --checkpoints results/cnn_80bp_mean_full_context.pt
+    python -m archive.cnn_v1.compare_models --checkpoints results/cnn_80bp_mean_full_context.pt
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import pandas as pd
 import torch
 
 from analysis.evaluate import evaluate_predictions
-from models.cnn import predict_usage, reconstruct_checkpoint
+from archive.cnn_v1.cnn import predict_usage, reconstruct_checkpoint
 from src.config import REPO_ROOT
 from src.extract_sequences import load_context, one_hot_encode
 

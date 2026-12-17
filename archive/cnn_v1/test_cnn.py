@@ -11,13 +11,13 @@ import pandas as pd
 import torch
 from torch import nn
 
-from models.compare_models import cnn_predictions
-from models.cnn import (
+from archive.cnn_v1.compare_models import cnn_predictions
+from archive.cnn_v1.cnn import (
     CNNCheckpointMetadata,
     SpliceCNN,
     reconstruct_checkpoint,
 )
-from models.train_cnn import main as train_cnn
+from archive.cnn_v1.train_cnn import main as train_cnn
 
 
 class SpliceCNNTests(unittest.TestCase):

@@ -31,20 +31,32 @@ from src.extract_sequences import load_context
 PRETRAINED_CHROMS = ["chr1", "chr3"]
 
 
-def cnn_predictions(checkpoint: Path, sequences: Path, batch_size: int = 128) -> tuple[str, np.ndarray]:
-    """Predicted usage for every row of the sequence array, using a train_cnn checkpoint."""
+def cnn_predictions(
+    checkpoint: Path,
+    sequences: Path,
+    batch_size: int = 128,
+    device: torch.device | str = "cpu",
+) -> tuple[str, np.ndarray]:
+    """Predicted usage for every row of the sequence array, using a train_cnn checkpoint.
+
+    A long-context model over the whole array is slow on a CPU (roughly two hours
+    for the 10 kb models), so pass ``device="cuda"`` when a GPU is available.
+    """
+    device = torch.device(device)
     saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
     config = config_from_checkpoint(saved)
     context = config.context
     model = build_model(config)
     model.load_state_dict(saved["model_state"])
     model.eval()
+    model.to(device)
     codes = load_context(sequences, context)
     out = np.empty(len(codes), dtype=np.float32)
     with torch.no_grad():
         for start in range(0, len(codes), batch_size):
             batch = torch.from_numpy(np.array(codes[start:start + batch_size], copy=True))
-            out[start:start + batch_size] = predict_usage(model, codes_to_one_hot(batch)).numpy()
+            predicted = predict_usage(model, codes_to_one_hot(batch).to(device))
+            out[start:start + batch_size] = predicted.cpu().numpy()
     column = f"prediction_cnn_{context}bp_{config.architecture}"
     if config.visible_context is not None:
         column += f"_visible{config.visible_context}bp"
@@ -59,6 +71,8 @@ def main() -> None:
     ap.add_argument("--pretrained-metrics", default="results/pretrained_metrics_test_chr1_chr3.tsv")
     ap.add_argument("--predictions-out", default="data/processed/model_predictions_all_v2.tsv.gz")
     ap.add_argument("--out", default="results/model_comparison_v2.tsv")
+    ap.add_argument("--device", default="cpu", help="torch device for the CNN forward passes, e.g. cuda")
+    ap.add_argument("--batch-size", type=int, default=128)
     a = ap.parse_args()
     root = lambda p: Path(p) if Path(p).is_absolute() else REPO_ROOT / p
 
@@ -66,7 +80,9 @@ def main() -> None:
     if not (table["sequence_row"].to_numpy() == np.arange(len(table))).all():
         raise ValueError("baseline prediction rows are not in sequence-array order")
     for checkpoint in a.checkpoints:
-        column, values = cnn_predictions(root(checkpoint), root(a.sequences))
+        column, values = cnn_predictions(
+            root(checkpoint), root(a.sequences), batch_size=a.batch_size, device=a.device
+        )
         if len(values) != len(table):
             raise ValueError(f"{checkpoint}: {len(values)} predictions for {len(table)} sites")
         table[column] = values
