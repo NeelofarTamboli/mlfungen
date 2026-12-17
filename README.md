@@ -1,4 +1,4 @@
-# mlfungen — CNN version two
+# mlfungen
 
 COMS W4762 (Machine Learning for Functional Genomics, Columbia) class project:
 predicting quantitative splice-site usage from genomic sequence.
@@ -96,10 +96,12 @@ mlfungen/
 │   └── validation/          # small checks used to verify McSplicer and the inputs
 ├── models/
 │   ├── baseline.py          # mean / MaxEntScan / local-feature regression
-│   ├── cnn.py               # original plain CNN
 │   ├── cnn_v2.py            # full-context dilated residual CNN
-│   ├── train_cnn_v2.py      # version two trainer with ETA
-│   └── compare_models_v2.py # version two checkpoint evaluation
+│   ├── train_cnn_v2.py      # trainer with progress bars and ETA
+│   └── compare_models_v2.py # checkpoint evaluation
+├── tests/                   # unittest suite (python -m unittest discover -s tests)
+├── archive/
+│   └── cnn_v1/              # retired version one CNN, kept runnable; see its README
 ├── analysis/
 │   ├── eda.py               # exploratory analysis and QC plots
 │   └── evaluate.py          # metrics vs replicate benchmark
