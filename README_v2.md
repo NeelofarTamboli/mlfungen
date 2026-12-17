@@ -75,7 +75,7 @@ is still an optional later analysis.
 ```
 mlfungen/
 ├── config.yaml              # project settings (experiment, contexts, splits, paths)
-├── requirements_v2.txt      # dependencies for the version two workflow
+├── requirements.txt
 ├── implementation_plan.md   # detailed plan incl. instructor feedback
 ├── docs/
 │   ├── mcsplicer_notes.md   # verified McSplicer behaviour + project decisions
@@ -124,7 +124,7 @@ source .venv/bin/activate
 ```
 
 ```bash
-pip install -r requirements_v2.txt
+pip install -r requirements.txt
 ```
 
 `src/validation` also needs `curl`. Check that the config loads:
