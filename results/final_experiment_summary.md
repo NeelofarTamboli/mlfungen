@@ -276,7 +276,12 @@ long". Re-running 10 kb deep for 60 epochs is the one cheap experiment that woul
 
 **Full versus masked 10 kb.** Masking replaces the flanks with all-zero one-hot columns, keeping the
 junction index and the parameter count fixed, so the comparison isolates information rather than
-capacity. The two architectures disagree:
+capacity. **These are models retrained from scratch with masked inputs, not full-context models
+masked at inference time.** `--visible-context` is an argument of `models/train_cnn_v2.py`, the mask
+is applied inside `forward()` so it is active during training, and it is stored in the checkpoint's
+model config (`models/compare_models_v2.py` reads it back from there). Each masked run has its own
+20- or 30-epoch training history, its own elapsed wall-clock time and its own checkpoint file. No
+inference-time-only masking experiment exists in this repository. The two architectures disagree:
 
 | Architecture | Full 10 kb | Visible 2 kb | Visible 400 bp |
 |---|---|---|---|
@@ -296,13 +301,19 @@ Note also that the visible-400 bp run peaked at epoch 29 of 30, so it had not co
 0.3299 vs 0.3912 unmasked) is a cleaner masking result: restricting a 400 bp model to 80 bp of
 visible sequence costs 0.06 Pearson and lands it almost exactly on the 80 bp model (0.3330).
 
-**32 versus 64 channels: not run.** Every committed run, without exception, used `channels: 32`.
-`--channels 64` appears only as a *proposal* in `docs/cnn_architecture_improvements.md`, which
-states in its own first lines that "nothing here has been trained yet". There is no 64-channel
-result file on any branch. The `deep` runs also used `units_per_stage: 2`, while the code's default
-and the document's proposal are 4, so even the capacity increase that *was* run is half of the one
-that was designed. **The report must not present a 32-vs-64 comparison; the honest statement is that
-the capacity axis was specified but never tested.**
+**32 versus 64 channels: reported by a teammate, not committed.** Zala reported a 32-vs-64-channel
+comparison in the group chat: overall MAE rose from 0.2281 to 0.2316 and alternative-site MAE from
+0.1957 to 0.2024, i.e. 64 channels was *worse* on both. The 32-channel side is corroborated exactly —
+`results/cnn_10000bp_mean_dilated_v2.json` records test MAE 0.2281 (all) and 0.1957 (alternative), so
+the control is the 10 kb `dilated` run. The 64-channel side could not be located: a search of every
+branch, every commit reachable from any ref, every dangling object, the stash and the reflog found
+**no blob containing a 64-channel model config**, and no result file carrying 0.2316 or 0.2024 as a
+test metric. The most likely explanation is that the run was done locally and its JSON was never
+committed, which is how the other long-context runs reached the repo (uploaded after the fact).
+Treat it as **teammate-reported but not independently verified**: do not place it in a table or
+figure, and do not claim the experiment was not performed. Separately, the `deep` runs used
+`units_per_stage: 2` where the code default and the proposal are 4, so the capacity increase that
+*was* committed is half the designed one.
 
 **SpliceAI and Pangolin, zero-shot.** Scored with published weights, no fitting to our labels,
 on chr1+chr3 only. SpliceAI predicts a splice-site *probability*, not usage, so only Pearson and
@@ -413,7 +424,10 @@ best single run is real but small.
   "distal sequence does not matter".
 - **Whether masking distal context helps or hurts.** `deep` and `dilated` disagree, and the two were
   trained with different budgets on different hardware from different code versions (§7.5).
-- **Anything about model capacity.** The 32-vs-64-channel comparison was never run (§6).
+- **Anything about model capacity, from committed evidence.** Every committed run uses 32 channels.
+  The one 32-vs-64 comparison we have is teammate-reported and could not be located in any branch or
+  object (§6); its direction (64 channels slightly worse) is consistent with the rest, but it carries
+  no weight here until the result file is recovered.
 - **That the alternative-site problem is solvable from sequence.** Every model is far worse on
   intermediate-usage sites, and most have negative R² there. The best alternative-subset R² in the
   project is −0.15. The labels are also least reliable exactly there (replicate r = 0.65 versus 0.90
